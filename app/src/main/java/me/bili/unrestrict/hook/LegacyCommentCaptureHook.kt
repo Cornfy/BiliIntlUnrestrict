@@ -1,20 +1,29 @@
 package me.bili.unrestrict.hook
 
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import io.github.libxposed.api.XposedModule
 import me.bili.unrestrict.util.XLog
 import java.lang.reflect.Method
 
-/** Version-specific supplement for com.bilibili.app.in 6.4.0 (9100300). */
 internal class LegacyCommentCaptureHook(
     private val module: XposedModule,
     private val readCookie: () -> String,
     private val onPublished: (PublishedComment, String, String) -> Unit
 ) {
+    private companion object {
+        const val SUPPORTED_VERSION_CODE = 9100300L
+    }
+
     private val tracker = CommentCallTracker()
     private val installed = HashSet<Method>()
+    private var attempted = false
 
     @Synchronized
-    fun install(loader: ClassLoader) {
+    fun install(context: Context, loader: ClassLoader) {
+        if (attempted || hostVersionCode(context) != SUPPORTED_VERSION_CODE) return
+        attempted = true
         try {
             val publisher = loader.loadClass("Ai.a")
             val callClass = loader.loadClass("CB0.a")
@@ -69,8 +78,19 @@ internal class LegacyCommentCaptureHook(
                 "int", "kotlin.Pair"
             ))
         } catch (t: Throwable) {
-            XLog.w("[CommentCapture] 旧发评捕获挂载失败（已验证版本 6.4.0）: ${t.message}")
+            XLog.w("[CommentCapture] 6.4.0 旧发评 Hook 初始化失败（${t.javaClass.simpleName}）")
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun hostVersionCode(context: Context): Long? {
+        val info = try {
+            context.packageManager.getPackageInfo(context.packageName, 0)
+        } catch (_: PackageManager.NameNotFoundException) {
+            return null
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode
+        else info.versionCode.toLong()
     }
 
     private fun installPublisher(owner: Class<*>, name: String, signature: List<String>) {
@@ -100,7 +120,7 @@ internal class LegacyCommentCaptureHook(
             installed.add(method)
             XLog.i("[CommentCapture] Ai.a.$name 旧发评入口挂载成功")
         } catch (t: Throwable) {
-            XLog.w("[CommentCapture] Ai.a.$name 挂载失败: ${t.message}")
+            XLog.w("[CommentCapture] 旧发评入口 $name 挂载失败（${t.javaClass.simpleName}）")
         }
     }
 
@@ -123,7 +143,7 @@ internal class LegacyCommentCaptureHook(
             block()
         } catch (t: Throwable) {
             // An observer failure must not change the host's publishing/callback behavior.
-            XLog.w("[CommentCapture] $operation 失败: ${t.message}")
+            XLog.w("[CommentCapture] $operation 失败（${t.javaClass.simpleName}）")
         }
     }
 }

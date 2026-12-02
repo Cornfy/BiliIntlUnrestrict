@@ -57,8 +57,11 @@ class CommentCaptureHook(private val module: XposedModule) {
                 XLog.w("⚠️ [CommentCapture] 挂载失败 $target: ${t.message}")
             }
         }
-        legacyHook.install(classLoader)
         kntrHook.install(classLoader)
+    }
+
+    internal fun installLegacy(context: Context, classLoader: ClassLoader) {
+        legacyHook.install(context, classLoader)
     }
 
     private fun handlePublisherResult(replyObj: Any) {

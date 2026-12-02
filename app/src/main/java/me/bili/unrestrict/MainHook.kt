@@ -46,6 +46,9 @@ class MainHook : XposedModule() {
             if (currentApp != null) {
                 ConfigManager.init(currentApp)
                 XLog.init(currentApp)
+                if (currentApp.packageName == TARGET_PACKAGE) {
+                    commentHook.installLegacy(currentApp, classLoader)
+                }
             }
         } catch (_: Throwable) {}
 
@@ -57,6 +60,7 @@ class MainHook : XposedModule() {
                 (chain.thisObject as? Application)?.let { app ->
                     ConfigManager.init(app)
                     XLog.init(app)
+                    if (app.packageName == TARGET_PACKAGE) commentHook.installLegacy(app, classLoader)
                     XLog.i("✅ [MainHook] 宿主 Application.onCreate 已执行，当前配置: 青少年中和=${ConfigManager.bypassTeenagerMode}, 运行日志=${ConfigManager.enableDebugLogging}")
                 }
                 chain.proceed()
