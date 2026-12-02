@@ -72,7 +72,7 @@ object ConfigManager {
                     if (intent.hasExtra("clean_share_links")) {
                         cleanShareLinks = intent.getBooleanExtra("clean_share_links", true)
                         sp.edit().putBoolean("clean_share_links", cleanShareLinks).apply()
-                        XLog.i("[ConfigManager] 视频分享净化开关已更新: $cleanShareLinks")
+                        XLog.i("[ConfigManager] 分享净化开关已更新: $cleanShareLinks")
                     }
                     if (intent.hasExtra("bypass_teenager_mode")) {
                         val v = intent.getBooleanExtra("bypass_teenager_mode", true)

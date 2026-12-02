@@ -56,4 +56,39 @@ class ShareLinkFormatterTest {
             assertFalse(ShareLinkFormatter.isTargetChannel(it))
         }
     }
+
+    @Test fun cleansBothDynamicLongLinkFormsAndPreservesUnknownParameters() {
+        val dynamic = "https://t.bilibili.com/1234567890123456789"
+        val opus = "https://www.bilibili.com/opus/1234567890123456789"
+        for (url in listOf(dynamic, opus)) {
+            val share = ShareLinkFormatter.format(
+                "动态标题", "$url/?share_source=copy_link&future=a%2Fb&share_medium=android#reply",
+            ) { error("Dynamic URLs do not require a video ID") }!!
+            assertEquals("【动态标题】\n$url?future=a%2Fb#reply", share.text)
+            assertEquals(url, ShareLinkFormatter.format(null, "$url?buvid=demo")!!.text)
+        }
+    }
+
+    @Test fun leavesOtherUrlsAndAmbiguousDynamicPathsUntouched() {
+        listOf(
+            "https://b23.tv/example",
+            "https://t.bilibili.com.evil.example/123456?mid=123",
+            "https://t.bilibili.com@other.example/123456?mid=123",
+            "https://t.bilibili.com/123456/extra?mid=123",
+            "https://t.bilibili.com/vote/h5/index/?mid=123",
+            "https://www.bilibili.com/opus/%31?mid=123",
+            "https://example.org/?url=https://t.bilibili.com/123456?mid=123",
+        ).forEach { url ->
+            assertNull(url, ShareLinkFormatter.formatDynamic("标题", url))
+        }
+    }
+
+    @Test fun recognizesOnlyAlreadyCleanDynamicShareText() {
+        val dynamic = "https://t.bilibili.com/123456"
+        assertTrue(ShareLinkFormatter.isCleanDynamicText(dynamic))
+        assertTrue(ShareLinkFormatter.isCleanDynamicText("【动态图文】\n$dynamic?keep=1"))
+        assertFalse(ShareLinkFormatter.isCleanDynamicText("$dynamic?share_source=copy_link"))
+        assertFalse(ShareLinkFormatter.isCleanDynamicText("无关文本\n$dynamic"))
+        assertFalse(ShareLinkFormatter.isCleanDynamicText(video))
+    }
 }

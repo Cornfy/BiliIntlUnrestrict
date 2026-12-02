@@ -130,8 +130,8 @@ fun EnhanceSettingsScreen(onNavigateToLogs: () -> Unit) {
                     Column {
                         SwitchPreferenceItem(
                             icon = Icons.Outlined.Link,
-                            title = "净化视频分享链接",
-                            description = "复制链接、更多：标题换行后附 BV 长链接，保留分 P，移除已知追踪参数",
+                            title = "净化分享链接",
+                            description = "复制链接、更多：移除视频和动态长链接中的已知追踪参数，保留分 P",
                             checked = cleanShareLinks,
                             onCheckedChange = { enabled ->
                                 cleanShareLinks = enabled

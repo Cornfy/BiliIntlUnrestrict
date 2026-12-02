@@ -3,6 +3,7 @@ package me.bili.unrestrict.hook
 import android.os.Bundle
 import io.github.libxposed.api.XposedModule
 import me.bili.unrestrict.util.XLog
+import java.lang.reflect.Executable
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
@@ -19,7 +20,7 @@ class ShareLinkHook(private val module: XposedModule) {
     )
     private var installed = false
     private var parameterHookInstalled = false
-    private val hooked = mutableSetOf<Method>()
+    private val hooked = mutableSetOf<Executable>()
     private val state = ShareLinkState<Bundle>()
     private val videoIds = object : LinkedHashMap<String, String>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 128
@@ -28,6 +29,7 @@ class ShareLinkHook(private val module: XposedModule) {
     @Synchronized
     fun install(loader: ClassLoader) {
         if (installed) return
+        installDynamicShare(loader)
         try {
             val taskClass = loader.loadClass("com.bilibili.app.comm.supermenu.share.v2.ShareTargetTask")
             val bundleField = taskClass.declaredFields.single { it.type == Bundle::class.java }
@@ -53,7 +55,7 @@ class ShareLinkHook(private val module: XposedModule) {
                     else {
                         // Final construction occurs after both server replacement and tracking injection.
                         val result = chain.proceed(arrayOf(content.title, content.text, content.url))
-                        XLog.i("🔗 [ShareLinkHook] 已净化视频分享文本")
+                        XLog.i("🔗 [ShareLinkHook] 已净化分享文本")
                         result
                     }
                 }
@@ -80,7 +82,6 @@ class ShareLinkHook(private val module: XposedModule) {
                                         bundle.getString("params_title"), bundle.getString("params_target_url"),
                                     ) { av -> synchronized(videoIds) { videoIds[av] } }
                                     if (content != null) state.capture(bundle, channel, content)
-                                    else XLog.i("🔗 [ShareLinkHook] 未取得完整视频长链，保留原分享")
                                 }
                             }
                         }.onFailure { XLog.w("[ShareLinkHook] 分享探测失败: ${it.javaClass.simpleName}") }
@@ -89,9 +90,101 @@ class ShareLinkHook(private val module: XposedModule) {
                 }
             }
             installed = true
-            XLog.i("✅ [ShareLinkHook] 视频分享净化监听就绪")
+            XLog.i("✅ [ShareLinkHook] 分享净化监听就绪")
         } catch (t: Throwable) {
             XLog.w("[ShareLinkHook] 当前分享结构未适配: ${t.javaClass.simpleName}: ${t.message}")
+        }
+    }
+
+    private fun installDynamicShare(loader: ClassLoader) {
+        val continuation = runCatching {
+            loader.loadClass("kotlin.coroutines.jvm.internal.ContinuationImpl")
+        }.getOrNull() ?: return
+        val string = String::class.java
+
+        runCatching {
+            val handler = loader.loadClass("kntr.common.share.common.handler.copy.a")
+            val request = loader.loadClass("g9p")
+            handler.getDeclaredMethod("d", request, continuation)
+            val text = request.getField("g")
+            val applyResponse = request.getDeclaredMethod("j", loader.loadClass("bq91"))
+            hookOnce(applyResponse) { method ->
+                module.hook(method).intercept { chain ->
+                    val original = chain.thisObject
+                    val current = text.get(original) as? String
+                    if (ConfigManager.cleanShareLinks && current != null &&
+                        ShareLinkFormatter.isCleanDynamicText(current)) {
+                        XLog.i("[ShareLinkHook] 已保留动态复制长链")
+                        original
+                    } else chain.proceed()
+                }
+            }
+            val constructor = request.getDeclaredConstructor(string)
+            val payload = loader.loadClass("ap91")
+            val title = payload.getField("a")
+            val url = payload.getField("c")
+            for (factoryName in listOf("sdx", "g79")) {
+                runCatching {
+                    val factory = loader.loadClass(factoryName)
+                    val source = factory.getDeclaredField("c").apply { isAccessible = true }
+                    hookOnce(factory.getDeclaredMethod("invoke")) { method ->
+                        module.hook(method).intercept { chain ->
+                            val original = chain.proceed()
+                            if (!ConfigManager.cleanShareLinks || !request.isInstance(original)) {
+                                return@intercept original
+                            }
+                            runCatching readPayload@{
+                                val data = source.get(chain.thisObject)
+                                if (!payload.isInstance(data)) return@readPayload original
+                                val content = ShareLinkFormatter.formatDynamic(
+                                    title.get(data) as? String, url.get(data) as? String,
+                                ) ?: return@readPayload original
+                                constructor.newInstance(content.text).also {
+                                    XLog.i("[ShareLinkHook] 已净化动态复制链接")
+                                }
+                            }.getOrDefault(original)
+                        }
+                    }
+                }
+            }
+        }
+
+        runCatching {
+            val handler = loader.loadClass("kntr.common.share.common.handler.generic.a")
+            val request = loader.loadClass("y330")
+            val mode = loader.loadClass("kntr.common.share.core.model.ShareMode")
+            handler.getDeclaredMethod("d", request, continuation)
+            val constructor = request.getDeclaredConstructor(
+                loader.loadClass("ht80"), string, string, string, string, mode,
+            )
+            hookOnce(constructor) {
+                module.hook(it).intercept { chain ->
+                    if (!ConfigManager.cleanShareLinks || (chain.args[5] as? Enum<*>)?.name != "Link") {
+                        return@intercept chain.proceed()
+                    }
+                    val content = ShareLinkFormatter.formatDynamic(
+                        chain.args[1] as? String, chain.args[3] as? String,
+                    ) ?: return@intercept chain.proceed()
+                    val args = chain.args.toTypedArray()
+                    args[1] = content.title
+                    args[2] = content.text
+                    args[3] = content.url
+                    chain.proceed(args)
+                }
+            }
+            val shareMode = request.getField("g")
+            val url = request.getField("j")
+            val applyResponse = request.getDeclaredMethod("j", loader.loadClass("bq91"))
+            hookOnce(applyResponse) { method ->
+                module.hook(method).intercept { chain ->
+                    val original = chain.thisObject
+                    if (ConfigManager.cleanShareLinks &&
+                        (shareMode.get(original) as? Enum<*>)?.name == "Link" &&
+                        ShareLinkFormatter.formatDynamic(null, url.get(original) as? String) != null) {
+                        original
+                    } else chain.proceed()
+                }
+            }
         }
     }
 
@@ -141,7 +234,7 @@ class ShareLinkHook(private val module: XposedModule) {
     }
 
     @Synchronized
-    private fun hookOnce(method: Method, install: (Method) -> Unit) {
+    private fun <T : Executable> hookOnce(method: T, install: (T) -> Unit) {
         if (method in hooked) return
         install(method)
         hooked.add(method)
