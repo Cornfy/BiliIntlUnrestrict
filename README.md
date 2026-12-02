@@ -124,6 +124,8 @@ APK 将快照保存在私有目录，脚本使用独立的 GM 存储键。「撤
 
 需要 JDK 17 与 Android SDK。
 
+发版前可用 `python3 bump_version.py --help` 查看版本号同步用法。
+
 默认将 Gradle 下载和依赖缓存放在项目的 `.gradle-local/` 中；也可以通过 `GRADLE_USER_HOME` 指定其他位置。临时构建并安装调试包：
 
 ```bash
