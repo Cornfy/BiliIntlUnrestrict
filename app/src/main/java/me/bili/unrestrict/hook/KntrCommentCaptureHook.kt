@@ -3,7 +3,6 @@ package me.bili.unrestrict.hook
 import io.github.libxposed.api.XposedModule
 import me.bili.unrestrict.util.XLog
 
-/** Verified against international 6.4.0: requestAddReply returns an unboxed Result. */
 internal class KntrCommentCaptureHook(
     private val module: XposedModule,
     private val readCookie: () -> String,
@@ -14,12 +13,18 @@ internal class KntrCommentCaptureHook(
     @Synchronized
     fun install(loader: ClassLoader) {
         try {
-            val parser = KntrCommentResponseParser(
-                loader.loadClass("kntr.common.comment.publish.api.a"))
-            val method = loader.loadClass("kntr.common.comment.publish.api.b")
-                .getDeclaredMethod("b",
-                    loader.loadClass("com.bapis.bilibili.main.community.reply.v1.KAddReplyReq"),
-                    loader.loadClass("kotlin.coroutines.jvm.internal.ContinuationImpl"))
+            val request = loader.loadClass("com.bapis.bilibili.main.community.reply.v1.KAddReplyReq")
+            val continuation = loader.loadClass("kotlin.coroutines.jvm.internal.ContinuationImpl")
+            val (method, parser) = try {
+                val legacy = loader.loadClass("kntr.common.comment.publish.api.b")
+                    .getDeclaredMethod("b", request, continuation)
+                legacy to KntrCommentResponseParser(
+                    loader.loadClass("kntr.common.comment.publish.api.a"))
+            } catch (_: ReflectiveOperationException) {
+                val current = loader.loadClass("kntr.common.comment.publish.api.a")
+                    .getDeclaredMethod("b", request, continuation)
+                current to KntrCommentResponseParser(loader.loadClass("p11"))
+            }
             if (method in installed) return
             module.hook(method).intercept { chain ->
                 // Preserve host exceptions. A resumed invocation has a null request;
