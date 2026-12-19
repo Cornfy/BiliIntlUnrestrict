@@ -17,6 +17,8 @@ class CommentCaptureHook(private val module: XposedModule) {
     private val legacyHook = LegacyCommentCaptureHook(module, ::readCookie, ::onPublished)
     private val kntrHook = KntrCommentCaptureHook(module, ::readCookie, ::onPublished)
     private val installed = HashSet<java.lang.reflect.Method>()
+    @Volatile
+    private var hostClassLoader: ClassLoader? = null
 
     companion object {
         private val hookScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -33,6 +35,7 @@ class CommentCaptureHook(private val module: XposedModule) {
 
     @Synchronized
     fun install(classLoader: ClassLoader) {
+        hostClassLoader = classLoader
         val targets = listOf(
             "com.bilibili.app.comment3.data.source.v1.PublisherDataSourceV1\$post\$2",
             "com.bilibili.app.comment3.data.source.v1.PublisherDataSourceV1\$lightPost\$2"
@@ -61,6 +64,7 @@ class CommentCaptureHook(private val module: XposedModule) {
     }
 
     internal fun installLegacy(context: Context, classLoader: ClassLoader) {
+        hostClassLoader = classLoader
         legacyHook.install(context, classLoader)
     }
 
@@ -102,9 +106,7 @@ class CommentCaptureHook(private val module: XposedModule) {
         }
     }
 
-    private fun readCookie(): String = try {
-        android.webkit.CookieManager.getInstance().getCookie("https://bilibili.com").orEmpty()
-    } catch (_: Exception) { "" }
+    private fun readCookie(): String = HostCookieReader.read(hostClassLoader)
 
     private fun onPublished(comment: PublishedComment, cookie: String, source: String) {
         if (comment.oid <= 0L || comment.type <= 0 || comment.root < 0L || comment.parent < 0L) return
