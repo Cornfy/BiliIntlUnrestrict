@@ -17,12 +17,17 @@ class KntrCommentResponseParserTest {
         val content: Content = Content("synthetic comment")
     )
     class Success(@JvmField val a: Reply?, @JvmField val b: Boolean = false)
-    private val parser = KntrCommentResponseParser(Success::class.java)
+    class RenamedWrapper(@Suppress("unused") private val reply: Reply?)
+    private val parser = KntrCommentResponseParser(Reply::class.java)
 
     @Test fun albumRegressionFixture() {
         // b is a UI action flag, not an indication that publishing succeeded.
         assertEquals(PublishedComment(9_000_000_001, 202, 11, 0, 0,
             505, "synthetic comment", 1_700_000_000_000), parser.parse(Success(Reply()), 1))
+        assertEquals(PublishedComment(9_000_000_001, 202, 11, 0, 0,
+            505, "synthetic comment", 1_700_000_000_000), parser.parse(RenamedWrapper(Reply()), 1))
+        assertEquals(PublishedComment(9_000_000_001, 202, 11, 0, 0,
+            505, "synthetic comment", 1_700_000_000_000), parser.parse(Reply(), 1))
     }
 
     @Test fun ignoresSuspensionAndFailureThenAcceptsCompletedReply() {

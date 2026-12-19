@@ -1,24 +1,28 @@
 package me.bili.unrestrict.hook
 
+import java.lang.reflect.Field
+import java.util.concurrent.ConcurrentHashMap
+
 /** Host-side getters are resolved once; no dependency on the host protobuf runtime. */
-internal class KntrCommentResponseParser(private val successClass: Class<*>) {
-    private val replyField = successClass.getField("a")
-    private val replyClass = replyField.type
-    private val id = replyClass.getMethod("getId")
-    private val oid = replyClass.getMethod("getOid")
-    private val type = replyClass.getMethod("getType")
-    private val root = replyClass.getMethod("getRoot")
-    private val parent = replyClass.getMethod("getParent")
-    private val mid = replyClass.getMethod("getMid")
-    private val ctime = replyClass.getMethod("getCtime")
-    private val content = replyClass.getMethod("getContent")
+internal class KntrCommentResponseParser(private val replyInfoClass: Class<*>) {
+    private val id = replyInfoClass.getMethod("getId")
+    private val oid = replyInfoClass.getMethod("getOid")
+    private val type = replyInfoClass.getMethod("getType")
+    private val root = replyInfoClass.getMethod("getRoot")
+    private val parent = replyInfoClass.getMethod("getParent")
+    private val mid = replyInfoClass.getMethod("getMid")
+    private val ctime = replyInfoClass.getMethod("getCtime")
+    private val content = replyInfoClass.getMethod("getContent")
     private val message = content.returnType.getMethod("getMessage")
+
+    private class CachedField(val field: Field?)
+
+    private val replyFields = ConcurrentHashMap<Class<*>, CachedField>()
 
     fun parse(result: Any?, now: Long): PublishedComment? {
         // Ignores COROUTINE_SUSPENDED and Result.Failure, accepting both immediate
         // completion and the re-entry from requestAddReply's continuation.
-        if (!successClass.isInstance(result)) return null
-        val reply = replyField.get(result) ?: return null
+        val reply = extractReply(result) ?: return null
         val rpid = (id.invoke(reply) as Number).toLong()
         val objectId = (oid.invoke(reply) as Number).toLong()
         val subjectType = (type.invoke(reply) as Number).toLong()
@@ -31,5 +35,22 @@ internal class KntrCommentResponseParser(private val successClass: Class<*>) {
         return PublishedComment(rpid, objectId, subjectType.toInt(), rootId, parentId,
             (mid.invoke(reply) as Number).toLong(), text,
             if (seconds in 1..Long.MAX_VALUE / 1000) seconds * 1000 else now)
+    }
+
+    private fun extractReply(result: Any?): Any? {
+        if (result == null) return null
+        if (replyInfoClass.isInstance(result)) return result
+        val resultClass = result.javaClass
+        val name = resultClass.name
+        if (name == "kotlin.coroutines.intrinsics.CoroutineSingletons" ||
+            name == "kotlin.Result\$Failure") return null
+        val field = replyFields.getOrPut(resultClass) {
+            CachedField(
+                resultClass.fields.firstOrNull { it.type == replyInfoClass }
+                    ?: resultClass.declaredFields.firstOrNull { it.type == replyInfoClass }
+                        ?.apply { isAccessible = true }
+            )
+        }.field ?: return null
+        return field.get(result)
     }
 }
